@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { stripe } from "@/lib/stripe";
 import { createClient } from "@/lib/supabase/server";
+import { productIdsFromSession, recordPieceOrders } from "@/lib/fulfillment";
 import { SuccessClient } from "./success-client";
 
 export default async function OrderSuccessPage({
@@ -27,54 +28,12 @@ export default async function OrderSuccessPage({
   // Only the account that started this checkout may record its order.
   if (session.metadata?.userId !== user.id) redirect("/pieces");
 
-  const metadata = session.metadata ?? {};
-  const productIds = (metadata.productIds ?? metadata.productId ?? "")
-    .split(",")
-    .map((id) => id.trim())
-    .filter(Boolean);
+  const productIds = productIdsFromSession(session);
   if (productIds.length === 0) redirect("/pieces");
 
-  const { data: existingOrders } = await supabase
-    .from("orders")
-    .select("product_id")
-    .eq("stripe_checkout_session_id", session.id);
-
-  const recorded = new Set((existingOrders ?? []).map((row) => row.product_id));
-  const toRecord = productIds.filter((id) => !recorded.has(id));
-
-  if (toRecord.length > 0) {
-    const shipping = session.collected_information?.shipping_details;
-    const paymentIntentId =
-      typeof session.payment_intent === "string"
-        ? session.payment_intent
-        : session.payment_intent?.id;
-
-    const { data: priced } = await supabase
-      .from("products")
-      .select("id, price")
-      .in("id", toRecord);
-    const priceById = new Map((priced ?? []).map((row) => [row.id, row.price as number]));
-
-    const { error: orderError } = await supabase.from("orders").insert(
-      toRecord.map((productId) => ({
-        product_id: productId,
-        user_id: user.id,
-        price:
-          priceById.get(productId) ??
-          Math.round((session.amount_total ?? 0) / 100 / productIds.length),
-        shipping_name: shipping?.name ?? null,
-        shipping_address: shipping?.address ?? null,
-        stripe_checkout_session_id: session.id,
-        stripe_payment_intent_id: paymentIntentId ?? null,
-      })),
-    );
-
-    if (orderError) {
-      // Payment succeeded but we failed to record the order — this must not
-      // render a false success state.
-      throw new Error(`Failed to record order: ${orderError.message}`);
-    }
-  }
+  // The Stripe webhook records the same order too; whichever runs second adds nothing.
+  // If this throws, payment succeeded but the order isn't saved, so don't show success.
+  await recordPieceOrders(supabase, session, user.id, productIds);
 
   const { error: soldError } = await supabase.rpc("mark_products_sold", {
     product_ids: productIds,

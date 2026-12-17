@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { stripe } from "@/lib/stripe";
+import { createPieceCheckoutSession } from "@/lib/stripe";
 import { createClient } from "@/lib/supabase/server";
 import { getItemById } from "@/lib/items";
 
@@ -67,7 +67,7 @@ export async function POST(request: NextRequest) {
 
   const origin = request.nextUrl.origin;
 
-  const session = await stripe.checkout.sessions.create({
+  const session = await createPieceCheckoutSession({
     mode: "payment",
     customer_email: user.email,
     shipping_address_collection: { allowed_countries: ["US"] },
@@ -75,6 +75,7 @@ export async function POST(request: NextRequest) {
       price_data: {
         currency: "usd",
         unit_amount: Math.round(item.price * 100),
+        tax_behavior: "exclusive",
         product_data: {
           name: item.name,
           description: `${item.maker} · ${item.condition}`,

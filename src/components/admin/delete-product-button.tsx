@@ -18,8 +18,9 @@ export function DeleteProductButton({ id, name }: { id: string; name: string }) 
     if (response.ok) {
       router.refresh();
     } else {
+      const body = await response.json().catch(() => null);
       setConfirming(false);
-      setError("Couldn't delete this product. Try again.");
+      setError(body?.error ?? "Couldn't delete this product. Try again.");
     }
   };
 
@@ -48,12 +49,18 @@ export function DeleteProductButton({ id, name }: { id: string; name: string }) 
   }
 
   return (
-    <button
-      type="button"
-      onClick={() => setConfirming(true)}
-      className="shrink-0 font-mono text-[11px] uppercase tracking-[0.12em] text-ink-soft underline underline-offset-4 transition hover:text-red-700"
-    >
-      Delete
-    </button>
+    <div className="flex shrink-0 items-center gap-2">
+      {error && <span className="max-w-56 font-mono text-[11px] text-red-700">{error}</span>}
+      <button
+        type="button"
+        onClick={() => {
+          setError(null);
+          setConfirming(true);
+        }}
+        className="shrink-0 font-mono text-[11px] uppercase tracking-[0.12em] text-ink-soft underline underline-offset-4 transition hover:text-red-700"
+      >
+        Delete
+      </button>
+    </div>
   );
 }

@@ -67,7 +67,17 @@ export async function DELETE(_request: NextRequest, { params }: { params: Promis
   if (!isAdmin) return NextResponse.json({ error: "Not authorized." }, { status: 403 });
 
   const { error } = await supabase.from("products").delete().eq("id", id);
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) {
+    // 23503: foreign key violation. Orders reference the product, so the
+    // database keeps it to preserve order history.
+    if (error.code === "23503") {
+      return NextResponse.json(
+        { error: "This piece has orders, so it can't be deleted. Hide it or mark it sold instead." },
+        { status: 409 },
+      );
+    }
+    return NextResponse.json({ error: error.message }, { status: 500 });
+  }
 
   return NextResponse.json({ ok: true });
 }
